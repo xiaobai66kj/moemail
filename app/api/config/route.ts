@@ -1,23 +1,42 @@
 import { PERMISSIONS, Role, ROLES } from "@/lib/permissions"
 import { getRequestContext } from "@cloudflare/next-on-pages"
 import { EMAIL_CONFIG } from "@/config"
-import { checkPermission } from "@/lib/auth"
+import { checkPermission, getUserRole } from "@/lib/auth"
+import { getUserId } from "@/lib/apiKey"
+import { createDb } from "@/lib/db"
+import { getUserAllowedDomains, parseDomains } from "@/lib/domains"
 
 export const runtime = "edge"
 
 export async function GET() {
   const env = getRequestContext().env
-  const [defaultRole, emailDomains, adminContact, maxEmails, resendApiKey] = await Promise.all([
+  const db = createDb()
+
+  const userId = await getUserId()
+  let userRole: string | null = null
+  if (userId) {
+    try {
+      userRole = await getUserRole(userId)
+    } catch {
+      userRole = null
+    }
+  }
+
+  const [defaultRole, adminContact, maxEmails, resendApiKey, domainInfo] = await Promise.all([
     env.SITE_CONFIG.get("DEFAULT_ROLE"),
-    env.SITE_CONFIG.get("EMAIL_DOMAINS"),
     env.SITE_CONFIG.get("ADMIN_CONTACT"),
     env.SITE_CONFIG.get("MAX_EMAILS"),
     env.SITE_CONFIG.get("RESEND_API_KEY"),
+    getUserAllowedDomains(db, env, userId, userRole),
   ])
+
+  const canManageConfig = userRole === ROLES.EMPEROR
 
   return Response.json({
     defaultRole: defaultRole || ROLES.CIVILIAN,
-    emailDomains: emailDomains || "moemail.app",
+    emailDomains: domainInfo.allowedDomains.join(","),
+    defaultDomain: domainInfo.defaultDomain,
+    ...(canManageConfig ? { allEmailDomains: domainInfo.allDomains } : {}),
     adminContact: adminContact || "",
     maxEmails: maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString(),
     resendConfigured: Boolean(resendApiKey || process.env.RESEND_API_KEY),
@@ -46,10 +65,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "无效的角色" }, { status: 400 })
   }
 
+  const parsedDomains = parseDomains(emailDomains)
+  if (parsedDomains.length === 0) {
+    return Response.json({ error: "至少需要保留一个有效的邮箱域名" }, { status: 400 })
+  }
+
   const env = getRequestContext().env
   const ops: Promise<unknown>[] = [
     env.SITE_CONFIG.put("DEFAULT_ROLE", defaultRole),
-    env.SITE_CONFIG.put("EMAIL_DOMAINS", emailDomains),
+    env.SITE_CONFIG.put("EMAIL_DOMAINS", parsedDomains.join(",")),
     env.SITE_CONFIG.put("ADMIN_CONTACT", adminContact),
     env.SITE_CONFIG.put("MAX_EMAILS", maxEmails),
   ]
@@ -62,5 +86,5 @@ export async function POST(request: Request) {
 
   await Promise.all(ops)
 
-  return Response.json({ success: true })
+  return Response.json({ success: true, allEmailDomains: parsedDomains })
 }

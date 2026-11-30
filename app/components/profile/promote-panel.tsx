@@ -17,8 +17,10 @@ import {
   Trash2,
   KeyRound,
   Copy,
+  Globe,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import { useCallback, useEffect, useState } from "react"
 import { useToast } from "@/components/ui/use-toast"
 import { ROLES, Role } from "@/lib/permissions"
@@ -74,6 +76,13 @@ interface UserItem {
   image: string | null
   role: Role
   emailCount: number
+  allowedDomains?: string[]
+  extraDomains?: string[]
+}
+
+interface SiteDomains {
+  allDomains: string[]
+  defaultDomain: string
 }
 
 interface UsersResponse {
@@ -83,6 +92,7 @@ interface UsersResponse {
   pageSize: number
   totalPages: number
   roleCounts?: Record<string, number>
+  siteDomains?: SiteDomains
   error?: string
 }
 
@@ -102,6 +112,10 @@ export function PromotePanel() {
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [roleCounts, setRoleCounts] = useState<Record<string, number>>({})
+  const [siteDomains, setSiteDomains] = useState<SiteDomains>({
+    allDomains: [],
+    defaultDomain: "",
+  })
   const [searchInput, setSearchInput] = useState("")
   const [debouncedQuery, setDebouncedQuery] = useState("")
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all")
@@ -113,6 +127,11 @@ export function PromotePanel() {
   const [userEmails, setUserEmails] = useState<SubAccountEmail[]>([])
   const [loadingEmails, setLoadingEmails] = useState(false)
   const [deletingEmailId, setDeletingEmailId] = useState<string | null>(null)
+
+  // 配置子账户域名弹窗
+  const [domainUser, setDomainUser] = useState<UserItem | null>(null)
+  const [selectedExtraDomains, setSelectedExtraDomains] = useState<string[]>([])
+  const [savingDomains, setSavingDomains] = useState(false)
 
   // 重置密码弹窗
   const [resetPwdUser, setResetPwdUser] = useState<UserItem | null>(null)
@@ -158,6 +177,9 @@ export function PromotePanel() {
       if (data.roleCounts) {
         setRoleCounts(data.roleCounts)
       }
+      if (data.siteDomains) {
+        setSiteDomains(data.siteDomains)
+      }
     } catch (error) {
       toast({
         title: "获取用户失败",
@@ -171,6 +193,14 @@ export function PromotePanel() {
 
   useEffect(() => {
     fetchUsers(page, debouncedQuery, roleFilter)
+  }, [fetchUsers, page, debouncedQuery, roleFilter])
+
+  useEffect(() => {
+    const onDomainsUpdated = () => {
+      fetchUsers(page, debouncedQuery, roleFilter)
+    }
+    window.addEventListener("moemail-domains-updated", onDomainsUpdated)
+    return () => window.removeEventListener("moemail-domains-updated", onDomainsUpdated)
   }, [fetchUsers, page, debouncedQuery, roleFilter])
 
   const handleRoleChange = async (user: UserItem, newRole: RoleWithoutEmperor) => {
@@ -261,6 +291,46 @@ export function PromotePanel() {
     }
   }
 
+  const openDomainDialog = (user: UserItem) => {
+    setDomainUser(user)
+    setSelectedExtraDomains(user.extraDomains || [])
+  }
+
+  const toggleExtraDomain = (domain: string, checked: boolean) => {
+    setSelectedExtraDomains((prev) =>
+      checked ? Array.from(new Set([...prev, domain])) : prev.filter((d) => d !== domain)
+    )
+  }
+
+  const handleSaveDomains = async () => {
+    if (!domainUser) return
+    setSavingDomains(true)
+    try {
+      const res = await fetch(`/api/roles/users/${domainUser.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allowedDomains: selectedExtraDomains }),
+      })
+      const data = (await res.json()) as { error?: string }
+      if (!res.ok) throw new Error(data.error || "保存域名权限失败")
+
+      toast({
+        title: "域名权限已更新",
+        description: `已更新 ${domainUser.username || domainUser.email || domainUser.name} 的可用域名`,
+      })
+      setDomainUser(null)
+      await fetchUsers(page, debouncedQuery, roleFilter)
+    } catch (error) {
+      toast({
+        title: "保存失败",
+        description: error instanceof Error ? error.message : "请稍后重试",
+        variant: "destructive",
+      })
+    } finally {
+      setSavingDomains(false)
+    }
+  }
+
   const handleResetPassword = async () => {
     if (!resetPwdUser) return
     if (newPassword.length < 8) {
@@ -331,6 +401,9 @@ export function PromotePanel() {
   }
 
   const totalAllUsers = roleCounts.all ?? total
+  const extraSiteDomains = siteDomains.allDomains.filter(
+    (d) => d !== siteDomains.defaultDomain
+  )
 
   return (
     <>
@@ -435,6 +508,7 @@ export function PromotePanel() {
                     : user.name && user.name !== primaryLabel
                     ? user.name
                     : null
+                const extraCount = user.extraDomains?.length ?? 0
 
                 return (
                   <div
@@ -453,6 +527,22 @@ export function PromotePanel() {
                           <Mail className="w-3 h-3" />
                           {user.emailCount} 个邮箱
                         </button>
+                        {isEmperor ? (
+                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded">
+                            <Globe className="w-3 h-3" />
+                            全部域名
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openDomainDialog(user)}
+                            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary bg-muted hover:bg-primary/10 px-2 py-0.5 rounded transition-colors"
+                            title="配置该子账户可用域名"
+                          >
+                            <Globe className="w-3 h-3" />
+                            {extraCount > 0 ? `默认 +${extraCount} 域名` : "默认域名"}
+                          </button>
+                        )}
                       </div>
                       {secondaryLabel && (
                         <p className="text-xs text-muted-foreground truncate mt-0.5">
@@ -507,6 +597,16 @@ export function PromotePanel() {
                               </SelectItem>
                             </SelectContent>
                           </Select>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-primary"
+                            title="配置可用域名"
+                            onClick={() => openDomainDialog(user)}
+                          >
+                            <Globe className="w-4 h-4" />
+                          </Button>
 
                           {user.username && (
                             <Button
@@ -572,6 +672,71 @@ export function PromotePanel() {
           )}
         </div>
       </div>
+
+      {/* 子账户可用域名配置弹窗 */}
+      <Dialog open={!!domainUser} onOpenChange={(open) => !open && setDomainUser(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-primary" />
+              配置可用域名
+            </DialogTitle>
+            <DialogDescription>
+              为子账户{" "}
+              <span className="font-medium text-foreground">
+                {domainUser?.username || domainUser?.email || domainUser?.name}
+              </span>{" "}
+              授权可创建的邮箱域名
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            {/* 默认域名 */}
+            <div className="flex items-center justify-between p-3 rounded-md border border-primary/20 bg-primary/5">
+              <div>
+                <div className="font-mono text-sm font-medium">{siteDomains.defaultDomain}</div>
+                <div className="text-xs text-muted-foreground">默认域名（所有用户自动拥有）</div>
+              </div>
+              <Switch checked disabled />
+            </div>
+
+            {/* 其他域名 */}
+            {extraSiteDomains.length === 0 ? (
+              <div className="text-xs text-muted-foreground text-center py-4 border border-dashed rounded-md">
+                目前仅配置了默认域名。如需给子账户分配其他域名，请先在上方「网站设置 → 邮箱域名管理」中添加新域名并保存。
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                {extraSiteDomains.map((domain) => {
+                  const checked = selectedExtraDomains.includes(domain)
+                  return (
+                    <div
+                      key={domain}
+                      className="flex items-center justify-between p-3 rounded-md border border-primary/15 hover:bg-primary/5"
+                    >
+                      <span className="font-mono text-sm truncate pr-2">{domain}</span>
+                      <Switch
+                        checked={checked}
+                        onCheckedChange={(val) => toggleExtraDomain(domain, val)}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDomainUser(null)}>
+              取消
+            </Button>
+            <Button onClick={handleSaveDomains} disabled={savingDomains}>
+              {savingDomains && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+              保存配置
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* 子账户邮箱列表弹窗 */}
       <Dialog open={!!viewingUser} onOpenChange={(open) => !open && setViewingUser(null)}>

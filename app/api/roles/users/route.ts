@@ -2,6 +2,8 @@ import { createDb } from "@/lib/db"
 import { emails, users } from "@/lib/schema"
 import { eq, inArray, like, or, sql } from "drizzle-orm"
 import { ROLES } from "@/lib/permissions"
+import { getRequestContext } from "@cloudflare/next-on-pages"
+import { getSiteDomains, parseDomains } from "@/lib/domains"
 
 export const runtime = "edge"
 
@@ -21,6 +23,8 @@ export async function GET(request: Request) {
     const pageSize = Math.min(50, Math.max(1, parseInt(searchParams.get("pageSize") || "10", 10) || 10))
 
     const db = createDb()
+    const env = getRequestContext().env
+    const { allDomains, defaultDomain } = await getSiteDomains(env)
 
     const whereClause = q
       ? or(
@@ -38,6 +42,7 @@ export async function GET(request: Request) {
         username: true,
         email: true,
         image: true,
+        allowedDomains: true,
       },
       with: {
         userRoles: {
@@ -62,6 +67,9 @@ export async function GET(request: Request) {
       if (roleName in roleCounts) {
         roleCounts[roleName] += 1
       }
+      const extraDomains = parseDomains(user.allowedDomains).filter(
+        (d) => d !== defaultDomain && allDomains.includes(d)
+      )
       return {
         id: user.id,
         name: user.name,
@@ -69,6 +77,8 @@ export async function GET(request: Request) {
         email: user.email,
         image: user.image,
         role: roleName,
+        allowedDomains: roleName === ROLES.EMPEROR ? allDomains : [defaultDomain, ...extraDomains],
+        extraDomains,
         createdAt: roleRecord?.createdAt ? roleRecord.createdAt.getTime() : 0,
       }
     })
@@ -119,6 +129,8 @@ export async function GET(request: Request) {
         email: u.email,
         image: u.image,
         role: u.role,
+        allowedDomains: u.allowedDomains,
+        extraDomains: u.extraDomains,
         emailCount: emailCountMap.get(u.id) ?? 0,
       })),
       total,
@@ -126,6 +138,10 @@ export async function GET(request: Request) {
       pageSize,
       totalPages,
       roleCounts,
+      siteDomains: {
+        allDomains,
+        defaultDomain,
+      },
     })
   } catch (error) {
     console.error("Failed to list users:", error)

@@ -1,7 +1,7 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
-import { Settings } from "lucide-react"
+import { Globe, Plus, Settings, Star, X } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
 import { useState, useEffect } from "react"
 import { Role, ROLES } from "@/lib/permissions"
@@ -15,9 +15,12 @@ import {
 } from "@/components/ui/select"
 import { EMAIL_CONFIG } from "@/config"
 
+const DOMAIN_REGEX = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
+
 export function ConfigPanel() {
   const [defaultRole, setDefaultRole] = useState<string>("")
-  const [emailDomains, setEmailDomains] = useState<string>("")
+  const [domains, setDomains] = useState<string[]>([])
+  const [newDomain, setNewDomain] = useState<string>("")
   const [adminContact, setAdminContact] = useState<string>("")
   const [maxEmails, setMaxEmails] = useState<string>(EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString())
   const [resendApiKey, setResendApiKey] = useState<string>("")
@@ -35,19 +38,77 @@ export function ConfigPanel() {
       const data = await res.json() as {
         defaultRole: Exclude<Role, typeof ROLES.EMPEROR>,
         emailDomains: string,
+        allEmailDomains?: string[],
         adminContact: string,
         maxEmails: string,
         resendConfigured?: boolean,
       }
       setDefaultRole(data.defaultRole)
-      setEmailDomains(data.emailDomains)
+      const list =
+        data.allEmailDomains && data.allEmailDomains.length > 0
+          ? data.allEmailDomains
+          : (data.emailDomains || "moemail.app")
+              .split(",")
+              .map((d) => d.trim().toLowerCase())
+              .filter(Boolean)
+      setDomains(list)
       setAdminContact(data.adminContact)
       setMaxEmails(data.maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString())
       setResendConfigured(Boolean(data.resendConfigured))
     }
   }
 
+  const handleAddDomain = () => {
+    const cleaned = newDomain.trim().toLowerCase().replace(/^@/, "")
+    if (!cleaned) return
+
+    if (!DOMAIN_REGEX.test(cleaned)) {
+      toast({
+        title: "域名格式不正确",
+        description: "请输入有效的域名，例如 example.com",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (domains.includes(cleaned)) {
+      toast({
+        title: "域名已存在",
+        description: `${cleaned} 已在列表中`,
+      })
+      return
+    }
+
+    setDomains((prev) => [...prev, cleaned])
+    setNewDomain("")
+  }
+
+  const handleSetDefaultDomain = (target: string) => {
+    setDomains((prev) => [target, ...prev.filter((d) => d !== target)])
+  }
+
+  const handleRemoveDomain = (target: string) => {
+    if (domains.length <= 1) {
+      toast({
+        title: "无法删除",
+        description: "至少需要保留一个默认邮箱域名",
+        variant: "destructive",
+      })
+      return
+    }
+    setDomains((prev) => prev.filter((d) => d !== target))
+  }
+
   const handleSave = async (clearResendApiKey = false) => {
+    if (domains.length === 0) {
+      toast({
+        title: "保存失败",
+        description: "请至少配置一个邮箱域名",
+        variant: "destructive",
+      })
+      return
+    }
+
     setLoading(true)
     try {
       const res = await fetch("/api/config", {
@@ -55,7 +116,7 @@ export function ConfigPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           defaultRole,
-          emailDomains,
+          emailDomains: domains.join(","),
           adminContact,
           maxEmails: maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString(),
           resendApiKey: clearResendApiKey ? undefined : resendApiKey.trim() || undefined,
@@ -63,7 +124,10 @@ export function ConfigPanel() {
         }),
       })
 
-      if (!res.ok) throw new Error("保存失败")
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(err.error || "保存失败")
+      }
 
       if (clearResendApiKey) {
         setResendApiKey("")
@@ -72,6 +136,8 @@ export function ConfigPanel() {
         setResendApiKey("")
         setResendConfigured(true)
       }
+
+      window.dispatchEvent(new Event("moemail-domains-updated"))
 
       toast({
         title: "保存成功",
@@ -110,18 +176,90 @@ export function ConfigPanel() {
           </Select>
         </div>
 
-        <div className="flex items-center gap-4">
-          <span className="text-sm shrink-0">邮箱域名:</span>
-          <div className="flex-1">
+        {/* 多域名管理 */}
+        <div className="space-y-2.5 pt-2 border-t border-primary/10">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Globe className="w-4 h-4 text-primary" />
+              <span className="text-sm font-medium">邮箱域名管理</span>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              所有用户自动拥有默认域名，其他域名需在下方子账户管理中单独授权
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            {domains.map((domain, index) => {
+              const isDefault = index === 0
+              return (
+                <div
+                  key={domain}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-primary/15 bg-primary/5 text-sm"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-xs sm:text-sm truncate">{domain}</span>
+                    {isDefault && (
+                      <span className="inline-flex items-center gap-1 text-xs bg-primary text-primary-foreground px-1.5 py-0.5 rounded shrink-0">
+                        <Star className="w-3 h-3" />
+                        默认
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!isDefault && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs text-primary hover:text-primary"
+                        onClick={() => handleSetDefaultDomain(domain)}
+                      >
+                        设为默认
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      disabled={domains.length <= 1}
+                      onClick={() => handleRemoveDomain(domain)}
+                      title="删除域名"
+                    >
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="flex gap-2">
             <Input
-              value={emailDomains}
-              onChange={(e) => setEmailDomains(e.target.value)}
-              placeholder="多个域名用逗号分隔，如: moemail.app,bitibiti.com"
+              value={newDomain}
+              onChange={(e) => setNewDomain(e.target.value)}
+              placeholder="输入新域名，如: mail.example.com"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault()
+                  handleAddDomain()
+                }
+              }}
             />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleAddDomain}
+              disabled={!newDomain.trim()}
+              className="gap-1 shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              添加域名
+            </Button>
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 pt-2 border-t border-primary/10">
           <span className="text-sm shrink-0">管理员联系方式:</span>
           <div className="flex-1">
             <Input

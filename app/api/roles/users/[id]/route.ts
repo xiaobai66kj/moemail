@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm"
 import { ROLES } from "@/lib/permissions"
 import { getUserId } from "@/lib/apiKey"
 import { hashPassword } from "@/lib/utils"
+import { getRequestContext } from "@cloudflare/next-on-pages"
+import { getSiteDomains } from "@/lib/domains"
 
 export const runtime = "edge"
 
@@ -60,10 +62,13 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params
-    const { password } = (await request.json()) as { password?: string }
+    const body = (await request.json()) as {
+      password?: string
+      allowedDomains?: string[]
+    }
 
-    if (!password || password.length < 8) {
-      return Response.json({ error: "新密码长度不能少于 8 位" }, { status: 400 })
+    if (body.password === undefined && body.allowedDomains === undefined) {
+      return Response.json({ error: "缺少更新内容" }, { status: 400 })
     }
 
     const db = createDb()
@@ -83,22 +88,39 @@ export async function PATCH(
 
     const isEmperor = targetUser.userRoles.some((ur) => ur.role.name === ROLES.EMPEROR)
     if (isEmperor) {
-      return Response.json({ error: "不能在此修改皇帝密码" }, { status: 400 })
+      return Response.json({ error: "不能在此修改皇帝账号配置" }, { status: 400 })
     }
 
-    if (!targetUser.username) {
-      return Response.json({ error: "该用户为第三方登录账号，不支持重置密码" }, { status: 400 })
+    const updateData: Partial<typeof users.$inferInsert> = {}
+
+    if (body.password !== undefined) {
+      if (!body.password || body.password.length < 8) {
+        return Response.json({ error: "新密码长度不能少于 8 位" }, { status: 400 })
+      }
+      if (!targetUser.username) {
+        return Response.json({ error: "该用户为第三方登录账号，不支持重置密码" }, { status: 400 })
+      }
+      updateData.password = await hashPassword(body.password)
     }
 
-    const hashedPassword = await hashPassword(password)
-    await db
-      .update(users)
-      .set({ password: hashedPassword })
-      .where(eq(users.id, id))
+    if (body.allowedDomains !== undefined) {
+      const env = getRequestContext().env
+      const { allDomains, defaultDomain } = await getSiteDomains(env)
+      const extraDomains = Array.from(
+        new Set(
+          body.allowedDomains
+            .map((d) => d.trim().toLowerCase())
+            .filter((d) => d && d !== defaultDomain && allDomains.includes(d))
+        )
+      )
+      updateData.allowedDomains = extraDomains.length > 0 ? extraDomains.join(",") : null
+    }
+
+    await db.update(users).set(updateData).where(eq(users.id, id))
 
     return Response.json({ success: true })
   } catch (error) {
-    console.error("Failed to reset user password:", error)
-    return Response.json({ error: "重置密码失败" }, { status: 500 })
+    console.error("Failed to update user:", error)
+    return Response.json({ error: "更新子账户失败" }, { status: 500 })
   }
 }
