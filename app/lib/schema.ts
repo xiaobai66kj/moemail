@@ -109,6 +109,36 @@ export const apiKeys = sqliteTable('api_keys', {
   nameUserIdUnique: uniqueIndex('name_user_id_unique').on(table.name, table.userId)
 }));
 
+export const emailShares = sqliteTable('email_share', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  emailId: text('email_id')
+    .notNull()
+    .references(() => emails.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  allowSend: integer('allow_send', { mode: 'boolean' }).notNull().default(false),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+}, (table) => ({
+  emailIdIdx: index('email_share_email_id_idx').on(table.emailId),
+  tokenIdx: uniqueIndex('email_share_token_idx').on(table.token),
+}));
+
+export const emailSharesRelations = relations(emailShares, ({ one }) => ({
+  email: one(emails, {
+    fields: [emailShares.emailId],
+    references: [emails.id],
+  }),
+  creator: one(users, {
+    fields: [emailShares.createdBy],
+    references: [users.id],
+  }),
+}));
+
 export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
   user: one(users, {
     fields: [apiKeys.userId],

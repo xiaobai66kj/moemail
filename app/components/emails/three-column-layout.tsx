@@ -4,9 +4,14 @@ import { useState } from "react"
 import { EmailList } from "./email-list"
 import { MessageList } from "./message-list"
 import { MessageView } from "./message-view"
+import { SendEmailDialog } from "./send-email-dialog"
+import { ShareDialog } from "./share-dialog"
 import { cn } from "@/lib/utils"
 import { useCopy } from "@/hooks/use-copy"
-import { Copy } from "lucide-react"
+import { useRolePermission } from "@/hooks/use-role-permission"
+import { PERMISSIONS } from "@/lib/permissions"
+import { Copy, Send, Share2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 interface Email {
   id: string
@@ -16,7 +21,13 @@ interface Email {
 export function ThreeColumnLayout() {
   const [selectedEmail, setSelectedEmail] = useState<Email | null>(null)
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null)
+  const [sendDialogOpen, setSendDialogOpen] = useState(false)
+  const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const { copyToClipboard } = useCopy()
+  const { checkPermission } = useRolePermission()
+
+  const canSend = checkPermission(PERMISSIONS.SEND_EMAIL)
+  const canShare = checkPermission(PERMISSIONS.SHARE_EMAIL)
 
   const columnClass = "border-2 border-primary/20 bg-background rounded-lg overflow-hidden flex flex-col"
   const headerClass = "p-2 border-b-2 border-primary/20 flex items-center justify-between shrink-0"
@@ -34,6 +45,42 @@ export function ThreeColumnLayout() {
   const copyEmailAddress = () => {
     copyToClipboard(selectedEmail?.address || "")
   }
+
+  const renderEmailActions = () => (
+    <div className="flex items-center gap-1 shrink-0">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7 text-primary"
+        onClick={copyEmailAddress}
+        title="复制邮箱地址"
+      >
+        <Copy className="size-4" />
+      </Button>
+      {canSend && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-primary"
+          onClick={() => setSendDialogOpen(true)}
+          title="发送邮件"
+        >
+          <Send className="size-4" />
+        </Button>
+      )}
+      {canShare && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-primary"
+          onClick={() => setShareDialogOpen(true)}
+          title="分享邮箱"
+        >
+          <Share2 className="size-4" />
+        </Button>
+      )}
+    </div>
+  )
 
   return (
     <div className="pb-5 pt-20 h-full flex flex-col">
@@ -56,18 +103,16 @@ export function ThreeColumnLayout() {
 
         <div className={cn("col-span-4", columnClass)}>
           <div className={headerClass}>
-            <h2 className={titleClass}>
+            <div className={titleClass}>
               {selectedEmail ? (
-                <div className="w-full flex items-center gap-2">
+                <div className="w-full flex items-center justify-between gap-2">
                   <span className="truncate min-w-0">{selectedEmail.address}</span>
-                  <div className="shrink-0 cursor-pointer text-primary" onClick={copyEmailAddress}>
-                    <Copy className="size-4" />
-                  </div>
+                  {renderEmailActions()}
                 </div>
               ) : (
                 "选择邮箱查看消息"
               )}
-            </h2>
+            </div>
           </div>
           {selectedEmail && (
             <div className="flex-1 overflow-auto">
@@ -126,13 +171,13 @@ export function ThreeColumnLayout() {
                   }}
                   className="text-sm text-primary shrink-0"
                 >
-                  ← 返回邮箱列表
+                  ← 返回
                 </button>
-                <div className="flex-1 flex items-center gap-2 min-w-0">
-                  <span className="truncate min-w-0 flex-1 text-right">{selectedEmail.address}</span>
-                  <div className="shrink-0 cursor-pointer text-primary" onClick={copyEmailAddress}>
-                    <Copy className="size-4" />
-                  </div>
+                <div className="flex-1 flex items-center justify-end gap-1 min-w-0">
+                  <span className="truncate min-w-0 text-sm font-medium text-right">
+                    {selectedEmail.address}
+                  </span>
+                  {renderEmailActions()}
                 </div>
               </div>
               <div className="flex-1 overflow-auto">
@@ -167,6 +212,24 @@ export function ThreeColumnLayout() {
           )}
         </div>
       </div>
+
+      {selectedEmail && canSend && (
+        <SendEmailDialog
+          open={sendDialogOpen}
+          onOpenChange={setSendDialogOpen}
+          fromAddress={selectedEmail.address}
+          endpoint={`/api/emails/${selectedEmail.id}/send`}
+        />
+      )}
+
+      {selectedEmail && canShare && (
+        <ShareDialog
+          open={shareDialogOpen}
+          onOpenChange={setShareDialogOpen}
+          emailId={selectedEmail.id}
+          emailAddress={selectedEmail.address}
+        />
+      )}
     </div>
   )
-} 
+}
