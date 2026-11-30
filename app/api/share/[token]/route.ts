@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server"
 import { createDb } from "@/lib/db"
 import { emailShares, messages } from "@/lib/schema"
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq, ne } from "drizzle-orm"
 
 export const runtime = "edge"
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
     const { token } = await params
+    const { searchParams } = new URL(request.url)
+    const requestedType = searchParams.get("type") === "sent" ? "sent" : "received"
     const db = createDb()
 
     const share = await db.query.emailShares.findFirst({
@@ -33,8 +35,13 @@ export async function GET(
       return NextResponse.json({ error: "该临时邮箱已过期" }, { status: 410 })
     }
 
+    const folder = requestedType === "sent" && share.allowSend ? "sent" : "received"
+
     const messageList = await db.query.messages.findMany({
-      where: eq(messages.emailId, share.emailId),
+      where: and(
+        eq(messages.emailId, share.emailId),
+        folder === "sent" ? eq(messages.type, "sent") : ne(messages.type, "sent")
+      ),
       orderBy: [desc(messages.receivedAt), desc(messages.id)],
       limit: 50,
     })
@@ -47,6 +54,8 @@ export async function GET(
       messages: messageList.map((msg) => ({
         id: msg.id,
         from_address: msg.fromAddress,
+        to_address: msg.toAddress,
+        type: msg.type || "received",
         subject: msg.subject,
         received_at: msg.receivedAt.getTime(),
       })),

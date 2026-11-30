@@ -10,6 +10,7 @@ import {
   Calendar,
   Copy,
   Eye,
+  Inbox,
   Loader2,
   Mail,
   RefreshCw,
@@ -21,6 +22,8 @@ import {
 interface SharedMessageItem {
   id: string
   from_address: string
+  to_address?: string | null
+  type?: "received" | "sent"
   subject: string
   received_at: number
 }
@@ -45,6 +48,7 @@ export function ShareMailboxView({ token }: { token: string }) {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [folder, setFolder] = useState<"received" | "sent">("received")
   const [messageDetail, setMessageDetail] = useState<SharedMessageDetail | null>(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [sendOpen, setSendOpen] = useState(false)
@@ -54,7 +58,7 @@ export function ShareMailboxView({ token }: { token: string }) {
   const fetchMailbox = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true)
     try {
-      const res = await fetch(`/api/share/${token}`)
+      const res = await fetch(`/api/share/${token}?type=${folder}`, { cache: "no-store" })
       const json = (await res.json()) as SharedMailboxData
       if (!res.ok) {
         setError(json.error || "分享链接无效或已过期")
@@ -71,7 +75,7 @@ export function ShareMailboxView({ token }: { token: string }) {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [token])
+  }, [token, folder])
 
   useEffect(() => {
     fetchMailbox(false)
@@ -232,8 +236,45 @@ export function ShareMailboxView({ token }: { token: string }) {
         {/* 邮件列表与内容 */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[70vh]">
           <div className="lg:col-span-5 bg-background rounded-lg border-2 border-primary/20 overflow-hidden flex flex-col">
-            <div className="p-3 border-b-2 border-primary/20 flex items-center justify-between">
-              <span className="text-sm font-semibold">收件箱</span>
+            <div className="p-3 border-b-2 border-primary/20 flex items-center justify-between gap-2">
+              {data.allowSend ? (
+                <div className="inline-flex items-center rounded-md border border-primary/20 p-0.5 bg-muted/40">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFolder("received")
+                      setSelectedId(null)
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors",
+                      folder === "received"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Inbox className="w-3 h-3" />
+                    收件箱
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFolder("sent")
+                      setSelectedId(null)
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors",
+                      folder === "sent"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Send className="w-3 h-3" />
+                    发件箱
+                  </button>
+                </div>
+              ) : (
+                <span className="text-sm font-semibold">收件箱</span>
+              )}
               <span className="text-xs text-muted-foreground">
                 {data.messages.length} 封邮件
               </span>
@@ -241,7 +282,7 @@ export function ShareMailboxView({ token }: { token: string }) {
             <div className="flex-1 overflow-y-auto divide-y divide-primary/10 max-h-[65vh]">
               {data.messages.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
-                  暂无来信，系统会自动刷新
+                  {folder === "sent" ? "暂无已发送邮件" : "暂无来信，系统会自动刷新"}
                 </div>
               ) : (
                 data.messages.map((msg) => (
@@ -255,7 +296,9 @@ export function ShareMailboxView({ token }: { token: string }) {
                   >
                     <p className="font-medium text-sm truncate">{msg.subject || "(无主题)"}</p>
                     <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span className="truncate">{msg.from_address}</span>
+                      <span className="truncate">
+                        {folder === "sent" ? `收件人: ${msg.to_address || "-"}` : msg.from_address}
+                      </span>
                       <span className="inline-flex items-center gap-1 shrink-0">
                         <Calendar className="w-3 h-3" />
                         {new Date(msg.received_at).toLocaleString()}
@@ -287,6 +330,7 @@ export function ShareMailboxView({ token }: { token: string }) {
                     <h2 className="text-base font-bold">{messageDetail.subject || "(无主题)"}</h2>
                     <div className="text-xs text-muted-foreground flex flex-wrap gap-3">
                       <span>发件人：{messageDetail.from_address}</span>
+                      {messageDetail.to_address && <span>收件人：{messageDetail.to_address}</span>}
                       <span>时间：{new Date(messageDetail.received_at).toLocaleString()}</span>
                     </div>
                   </div>
@@ -317,6 +361,7 @@ export function ShareMailboxView({ token }: { token: string }) {
           onOpenChange={setSendOpen}
           fromAddress={data.address}
           endpoint={`/api/share/${token}/send`}
+          onSent={() => fetchMailbox(false)}
         />
       )}
     </div>

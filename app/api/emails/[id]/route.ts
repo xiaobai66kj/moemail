@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { createDb } from "@/lib/db"
 import { emails, messages } from "@/lib/schema"
-import { eq, and, lt, or, sql } from "drizzle-orm"
+import { eq, and, lt, ne, or, sql } from "drizzle-orm"
 import { encodeCursor, decodeCursor } from "@/lib/cursor"
 import { getUserId } from "@/lib/apiKey"
 export const runtime = "edge"
@@ -52,6 +52,7 @@ export async function GET(
 ) {
   const { searchParams } = new URL(request.url)
   const cursorStr = searchParams.get('cursor')
+  const folder = searchParams.get('type') === 'sent' ? 'sent' : 'received'
 
   try {
     const db = createDb()
@@ -73,7 +74,10 @@ export async function GET(
       )
     }
 
-    const baseConditions = eq(messages.emailId, id)
+    const baseConditions = and(
+      eq(messages.emailId, id),
+      folder === 'sent' ? eq(messages.type, 'sent') : ne(messages.type, 'sent')
+    )
 
     const totalResult = await db.select({ count: sql<number>`count(*)` })
       .from(messages)
@@ -85,7 +89,6 @@ export async function GET(
     if (cursorStr) {
       const { timestamp, id } = decodeCursor(cursorStr)
       conditions.push(
-        // @ts-expect-error "ignore the error"
         or(
           lt(messages.receivedAt, new Date(timestamp)),
           and(
@@ -118,6 +121,8 @@ export async function GET(
       messages: messageList.map(msg => ({
         id: msg.id,
         from_address: msg.fromAddress,
+        to_address: msg.toAddress,
+        type: msg.type || 'received',
         subject: msg.subject,
         received_at: msg.receivedAt.getTime()
       })),

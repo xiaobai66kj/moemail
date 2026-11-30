@@ -106,6 +106,13 @@
       "when": 1796030171170,
       "tag": "0014_fixed_maddog",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796046420429,
+      "tag": "0015_thin_cardiac",
+      "breakpoints": true
     }
   ]
 }

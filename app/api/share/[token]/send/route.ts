@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { createDb } from "@/lib/db"
-import { emailShares } from "@/lib/schema"
+import { emailShares, messages } from "@/lib/schema"
 import { eq } from "drizzle-orm"
 import { sendEmailViaResend } from "@/lib/send-email"
 
@@ -45,12 +45,26 @@ export async function POST(
       html?: string
     }
 
+    const toAddress = (body.to || "").trim()
+    const subject = (body.subject || "").trim()
+    const content = (body.content || "").trim()
+
     const result = await sendEmailViaResend({
       from: share.email.address,
-      to: body.to || "",
-      subject: body.subject || "",
-      text: body.content || "",
+      to: toAddress,
+      subject,
+      text: content,
       html: body.html,
+    })
+
+    await db.insert(messages).values({
+      emailId: share.emailId,
+      type: "sent",
+      fromAddress: share.email.address,
+      toAddress,
+      subject,
+      content,
+      html: body.html || null,
     })
 
     return NextResponse.json({ success: true, id: result.id })

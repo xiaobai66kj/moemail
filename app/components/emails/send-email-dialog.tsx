@@ -20,6 +20,7 @@ interface SendEmailDialogProps {
   onOpenChange: (open: boolean) => void
   fromAddress: string
   endpoint: string
+  onSent?: () => void
 }
 
 export function SendEmailDialog({
@@ -27,6 +28,7 @@ export function SendEmailDialog({
   onOpenChange,
   fromAddress,
   endpoint,
+  onSent,
 }: SendEmailDialogProps) {
   const [to, setTo] = useState("")
   const [subject, setSubject] = useState("")
@@ -68,6 +70,7 @@ export function SendEmailDialog({
       setTo("")
       setSubject("")
       setContent("")
+      onSent?.()
       onOpenChange(false)
     } catch (error) {
       toast({

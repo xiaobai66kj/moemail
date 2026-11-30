@@ -23,6 +23,7 @@ export function ThreeColumnLayout() {
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null)
   const [sendDialogOpen, setSendDialogOpen] = useState(false)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
+  const [messageRefreshKey, setMessageRefreshKey] = useState(0)
   const { copyToClipboard } = useCopy()
   const { checkPermission } = useRolePermission()
 
@@ -120,6 +121,7 @@ export function ThreeColumnLayout() {
                 email={selectedEmail}
                 onMessageSelect={setSelectedMessageId}
                 selectedMessageId={selectedMessageId}
+                refreshKey={messageRefreshKey}
               />
             </div>
           )}
@@ -219,6 +221,7 @@ export function ThreeColumnLayout() {
           onOpenChange={setSendDialogOpen}
           fromAddress={selectedEmail.address}
           endpoint={`/api/emails/${selectedEmail.id}/send`}
+          onSent={() => setMessageRefreshKey((k) => k + 1)}
         />
       )}
 

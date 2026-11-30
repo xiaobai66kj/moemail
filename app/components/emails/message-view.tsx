@@ -9,6 +9,8 @@ import { useTheme } from "next-themes"
 interface Message {
   id: string
   from_address: string
+  to_address?: string | null
+  type?: "received" | "sent"
   subject: string
   content: string
   html: string | null
@@ -163,6 +165,7 @@ export function MessageView({ emailId, messageId }: MessageViewProps) {
         <h3 className="text-base font-bold">{message.subject}</h3>
         <div className="text-xs text-gray-500 space-y-1">
           <p>发件人：{message.from_address}</p>
+          {message.to_address && <p>收件人：{message.to_address}</p>}
           <p>时间：{new Date(message.received_at).toLocaleString()}</p>
         </div>
       </div>

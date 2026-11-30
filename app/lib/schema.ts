@@ -57,6 +57,8 @@ export const messages = sqliteTable("message", {
     .notNull()
     .references(() => emails.id, { onDelete: "cascade" }),
   fromAddress: text("from_address").notNull(),
+  toAddress: text("to_address"),
+  type: text("type").notNull().default("received"),
   subject: text("subject").notNull(),
   content: text("content").notNull(),
   html: text("html"),
