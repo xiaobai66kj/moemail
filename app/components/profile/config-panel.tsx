@@ -26,8 +26,11 @@ export function ConfigPanel() {
   const [newDomain, setNewDomain] = useState<string>("")
   const [adminContact, setAdminContact] = useState<string>("")
   const [maxEmails, setMaxEmails] = useState<string>(EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString())
+  const [emailSendProvider, setEmailSendProvider] = useState<"resend" | "brevo">("resend")
   const [resendApiKey, setResendApiKey] = useState<string>("")
   const [resendConfigured, setResendConfigured] = useState<boolean>(false)
+  const [brevoApiKey, setBrevoApiKey] = useState<string>("")
+  const [brevoConfigured, setBrevoConfigured] = useState<boolean>(false)
   const [allowRegister, setAllowRegister] = useState<boolean>(true)
   const [inboundSecret, setInboundSecret] = useState<string>("")
   const [bridgeLoading, setBridgeLoading] = useState(false)
@@ -49,7 +52,9 @@ export function ConfigPanel() {
         allEmailDomains?: string[],
         adminContact: string,
         maxEmails: string,
+        emailSendProvider?: "resend" | "brevo",
         resendConfigured?: boolean,
+        brevoConfigured?: boolean,
         allowRegister?: boolean,
         inboundSecret?: string,
       }
@@ -64,7 +69,9 @@ export function ConfigPanel() {
       setDomains(list)
       setAdminContact(data.adminContact)
       setMaxEmails(data.maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString())
+      setEmailSendProvider(data.emailSendProvider === "brevo" ? "brevo" : "resend")
       setResendConfigured(Boolean(data.resendConfigured))
+      setBrevoConfigured(Boolean(data.brevoConfigured))
       setAllowRegister(data.allowRegister !== false)
       setInboundSecret(data.inboundSecret || "")
     }
@@ -174,7 +181,7 @@ export function ConfigPanel() {
 };`
   }
 
-  const handleSave = async (clearResendApiKey = false) => {
+  const handleSave = async (clearTarget?: "resend" | "brevo") => {
     if (domains.length === 0) {
       toast({
         title: "保存失败",
@@ -194,8 +201,11 @@ export function ConfigPanel() {
           emailDomains: domains.join(","),
           adminContact,
           maxEmails: maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString(),
-          resendApiKey: clearResendApiKey ? undefined : resendApiKey.trim() || undefined,
-          clearResendApiKey,
+          emailSendProvider,
+          resendApiKey: clearTarget === "resend" ? undefined : resendApiKey.trim() || undefined,
+          clearResendApiKey: clearTarget === "resend",
+          brevoApiKey: clearTarget === "brevo" ? undefined : brevoApiKey.trim() || undefined,
+          clearBrevoApiKey: clearTarget === "brevo",
           allowRegister,
         }),
       })
@@ -205,7 +215,7 @@ export function ConfigPanel() {
         throw new Error(err.error || "保存失败")
       }
 
-      if (clearResendApiKey) {
+      if (clearTarget === "resend") {
         setResendApiKey("")
         setResendConfigured(false)
       } else if (resendApiKey.trim()) {
@@ -213,12 +223,25 @@ export function ConfigPanel() {
         setResendConfigured(true)
       }
 
+      if (clearTarget === "brevo") {
+        setBrevoApiKey("")
+        setBrevoConfigured(false)
+      } else if (brevoApiKey.trim()) {
+        setBrevoApiKey("")
+        setBrevoConfigured(true)
+      }
+
       await refreshGlobalConfig()
       window.dispatchEvent(new Event("moemail-domains-updated"))
 
       toast({
         title: "保存成功",
-        description: clearResendApiKey ? "已清除 Resend API Key" : "网站设置已更新",
+        description:
+          clearTarget === "resend"
+            ? "已清除 Resend API Key"
+            : clearTarget === "brevo"
+            ? "已清除 Brevo API Key"
+            : "网站设置已更新",
       })
     } catch (error) {
       toast({
@@ -371,43 +394,102 @@ export function ConfigPanel() {
           </div>
         </div>
 
-        <div className="space-y-1.5 pt-2 border-t border-primary/10">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-sm">Resend API Key (发信):</span>
-              <span
-                className={`text-xs px-2 py-0.5 rounded-full ${
-                  resendConfigured
-                    ? "bg-green-500/10 text-green-600 dark:text-green-400"
-                    : "bg-muted text-muted-foreground"
-                }`}
-              >
-                {resendConfigured ? "已配置" : "未配置"}
-              </span>
-            </div>
-            {resendConfigured && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 text-xs text-destructive hover:text-destructive"
-                disabled={loading}
-                onClick={() => handleSave(true)}
-              >
-                清除 Key
-              </Button>
-            )}
+        <div className="space-y-3 pt-2 border-t border-primary/10">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-sm font-medium shrink-0">发信通道:</span>
+            <Select
+              value={emailSendProvider}
+              onValueChange={(v) => setEmailSendProvider(v as "resend" | "brevo")}
+            >
+              <SelectTrigger className="w-64">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="resend">Resend（免费 1 域名 / 3000封/月）</SelectItem>
+                <SelectItem value="brevo">Brevo（免费多域名 / 300封/天）</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-          <Input
-            type="password"
-            value={resendApiKey}
-            onChange={(e) => setResendApiKey(e.target.value)}
-            placeholder={
-              resendConfigured
-                ? "已配置（留空保持不变，输入新 Key 可覆盖）"
-                : "输入 re_xxxx...（需先在 Resend 验证你的邮箱域名）"
-            }
-          />
+
+          {emailSendProvider === "resend" ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm">Resend API Key:</span>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded-full ${
+                      resendConfigured
+                        ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {resendConfigured ? "已配置" : "未配置"}
+                  </span>
+                </div>
+                {resendConfigured && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs text-destructive hover:text-destructive"
+                    disabled={loading}
+                    onClick={() => handleSave("resend")}
+                  >
+                    清除 Key
+                  </Button>
+                )}
+              </div>
+              <Input
+                type="password"
+                value={resendApiKey}
+                onChange={(e) => setResendApiKey(e.target.value)}
+                placeholder={
+                  resendConfigured
+                    ? "已配置（留空保持不变，输入新 Key 可覆盖）"
+                    : "输入 re_xxxx...（需先在 Resend 验证发信域名）"
+                }
+              />
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm">Brevo API Key:</span>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded-full ${
+                      brevoConfigured
+                        ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {brevoConfigured ? "已配置" : "未配置"}
+                  </span>
+                </div>
+                {brevoConfigured && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs text-destructive hover:text-destructive"
+                    disabled={loading}
+                    onClick={() => handleSave("brevo")}
+                  >
+                    清除 Key
+                  </Button>
+                )}
+              </div>
+              <Input
+                type="password"
+                value={brevoApiKey}
+                onChange={(e) => setBrevoApiKey(e.target.value)}
+                placeholder={
+                  brevoConfigured
+                    ? "已配置（留空保持不变，输入新 Key 可覆盖）"
+                    : "输入 xkeysib-xxxx...（在 Brevo Senders & IP 验证多个域名）"
+                }
+              />
+            </div>
+          )}
         </div>
 
         <div className="space-y-2 pt-2 border-t border-primary/10">
@@ -479,7 +561,7 @@ export function ConfigPanel() {
         </div>
 
         <Button
-          onClick={() => handleSave(false)}
+          onClick={() => handleSave()}
           disabled={loading}
           className="w-full"
         >

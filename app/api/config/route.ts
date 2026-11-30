@@ -23,11 +23,23 @@ export async function GET() {
     }
   }
 
-  const [defaultRole, adminContact, maxEmails, resendApiKey, allowRegister, inboundSecret, domainInfo] = await Promise.all([
+  const [
+    defaultRole,
+    adminContact,
+    maxEmails,
+    emailSendProvider,
+    resendApiKey,
+    brevoApiKey,
+    allowRegister,
+    inboundSecret,
+    domainInfo,
+  ] = await Promise.all([
     env.SITE_CONFIG.get("DEFAULT_ROLE"),
     env.SITE_CONFIG.get("ADMIN_CONTACT"),
     env.SITE_CONFIG.get("MAX_EMAILS"),
+    env.SITE_CONFIG.get("EMAIL_SEND_PROVIDER"),
     env.SITE_CONFIG.get("RESEND_API_KEY"),
+    env.SITE_CONFIG.get("BREVO_API_KEY"),
     env.SITE_CONFIG.get("ALLOW_REGISTER"),
     env.SITE_CONFIG.get("INBOUND_SECRET"),
     getUserAllowedDomains(db, env, userId, userRole),
@@ -47,7 +59,9 @@ export async function GET() {
       : {}),
     adminContact: adminContact || "",
     maxEmails: maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString(),
+    emailSendProvider: emailSendProvider === "brevo" ? "brevo" : "resend",
     resendConfigured: Boolean(resendApiKey || process.env.RESEND_API_KEY),
+    brevoConfigured: Boolean(brevoApiKey || process.env.BREVO_API_KEY),
     allowRegister: allowRegister !== "false",
   }, {
     headers: {
@@ -70,8 +84,11 @@ export async function POST(request: Request) {
     emailDomains,
     adminContact,
     maxEmails,
+    emailSendProvider,
     resendApiKey,
     clearResendApiKey,
+    brevoApiKey,
+    clearBrevoApiKey,
     allowRegister,
     generateInboundSecret,
     clearInboundSecret,
@@ -80,8 +97,11 @@ export async function POST(request: Request) {
     emailDomains?: string,
     adminContact?: string,
     maxEmails?: string,
+    emailSendProvider?: "resend" | "brevo",
     resendApiKey?: string,
     clearResendApiKey?: boolean,
+    brevoApiKey?: string,
+    clearBrevoApiKey?: boolean,
     allowRegister?: boolean,
     generateInboundSecret?: boolean,
     clearInboundSecret?: boolean,
@@ -120,10 +140,20 @@ export async function POST(request: Request) {
     ops.push(env.SITE_CONFIG.put("ALLOW_REGISTER", allowRegister ? "true" : "false"))
   }
 
+  if (emailSendProvider === "resend" || emailSendProvider === "brevo") {
+    ops.push(env.SITE_CONFIG.put("EMAIL_SEND_PROVIDER", emailSendProvider))
+  }
+
   if (clearResendApiKey) {
     ops.push(env.SITE_CONFIG.delete("RESEND_API_KEY"))
   } else if (resendApiKey && resendApiKey.trim()) {
     ops.push(env.SITE_CONFIG.put("RESEND_API_KEY", resendApiKey.trim()))
+  }
+
+  if (clearBrevoApiKey) {
+    ops.push(env.SITE_CONFIG.delete("BREVO_API_KEY"))
+  } else if (brevoApiKey && brevoApiKey.trim()) {
+    ops.push(env.SITE_CONFIG.put("BREVO_API_KEY", brevoApiKey.trim()))
   }
 
   await Promise.all(ops)
