@@ -1,8 +1,9 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
-import { Globe, Plus, Settings, Star, X } from "lucide-react"
+import { Copy, Globe, Link2, Plus, RefreshCw, Settings, Star, X } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
+import { useCopy } from "@/hooks/use-copy"
 import { useState, useEffect } from "react"
 import { Role, ROLES } from "@/lib/permissions"
 import { Input } from "@/components/ui/input"
@@ -27,8 +28,11 @@ export function ConfigPanel() {
   const [resendApiKey, setResendApiKey] = useState<string>("")
   const [resendConfigured, setResendConfigured] = useState<boolean>(false)
   const [allowRegister, setAllowRegister] = useState<boolean>(true)
+  const [inboundSecret, setInboundSecret] = useState<string>("")
+  const [bridgeLoading, setBridgeLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const { toast } = useToast()
+  const { copyToClipboard } = useCopy()
 
   useEffect(() => {
     fetchConfig()
@@ -45,6 +49,7 @@ export function ConfigPanel() {
         maxEmails: string,
         resendConfigured?: boolean,
         allowRegister?: boolean,
+        inboundSecret?: string,
       }
       setDefaultRole(data.defaultRole)
       const list =
@@ -59,6 +64,7 @@ export function ConfigPanel() {
       setMaxEmails(data.maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString())
       setResendConfigured(Boolean(data.resendConfigured))
       setAllowRegister(data.allowRegister !== false)
+      setInboundSecret(data.inboundSecret || "")
     }
   }
 
@@ -101,6 +107,65 @@ export function ConfigPanel() {
       return
     }
     setDomains((prev) => prev.filter((d) => d !== target))
+  }
+
+  const handleBridgeSecretAction = async (action: "generate" | "clear") => {
+    setBridgeLoading(true)
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          action === "generate"
+            ? { generateInboundSecret: true }
+            : { clearInboundSecret: true }
+        ),
+      })
+      const data = (await res.json()) as { inboundSecret?: string; error?: string }
+      if (!res.ok) throw new Error(data.error || "操作失败")
+
+      setInboundSecret(data.inboundSecret || "")
+      toast({
+        title: action === "generate" ? "桥接密钥已生成" : "已关闭跨账号收信桥接",
+        description:
+          action === "generate"
+            ? "现在可以一键复制转发 Worker 代码到另一个 CF 账号"
+            : "原有转发 Worker 将无法继续推送邮件",
+      })
+    } catch (error) {
+      toast({
+        title: "操作失败",
+        description: error instanceof Error ? error.message : "请稍后重试",
+        variant: "destructive",
+      })
+    } finally {
+      setBridgeLoading(false)
+    }
+  }
+
+  const getForwarderWorkerCode = () => {
+    const endpoint =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/api/inbound`
+        : "https://你的站点域名/api/inbound"
+    return `export default {
+  async email(message, env, ctx) {
+    const raw = await new Response(message.raw).arrayBuffer();
+    const res = await fetch("${endpoint}", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer ${inboundSecret}",
+        "X-Email-From": message.from,
+        "X-Email-To": message.to,
+        "Content-Type": "message/rfc822",
+      },
+      body: raw,
+    });
+    if (!res.ok) {
+      console.error("Forward failed:", res.status, await res.text());
+    }
+  },
+};`
   }
 
   const handleSave = async (clearResendApiKey = false) => {
@@ -336,6 +401,74 @@ export function ConfigPanel() {
                 : "输入 re_xxxx...（需先在 Resend 验证你的邮箱域名）"
             }
           />
+        </div>
+
+        <div className="space-y-2 pt-2 border-t border-primary/10">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-primary" />
+              <span className="text-sm font-medium">跨 CF 账号收信桥接</span>
+              <span
+                className={`text-xs px-2 py-0.5 rounded-full ${
+                  inboundSecret
+                    ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {inboundSecret ? "已启用" : "未启用"}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs gap-1"
+                disabled={bridgeLoading}
+                onClick={() => handleBridgeSecretAction("generate")}
+              >
+                <RefreshCw className={`w-3 h-3 ${bridgeLoading ? "animate-spin" : ""}`} />
+                {inboundSecret ? "重置密钥" : "生成密钥"}
+              </Button>
+              {inboundSecret && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs text-destructive hover:text-destructive"
+                  disabled={bridgeLoading}
+                  onClick={() => handleBridgeSecretAction("clear")}
+                >
+                  关闭
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            当新增的邮箱域名位于另一个 Cloudflare 账号时，生成密钥后复制下方 Worker 代码到对方账号部署，并将对方域名的 Email Routing Catch-all 指向该 Worker 即可收信。
+          </p>
+
+          {inboundSecret && (
+            <div className="flex items-center gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  copyToClipboard(getForwarderWorkerCode())
+                  toast({
+                    title: "已复制转发 Worker 代码",
+                    description: "去另一个 CF 账号新建 Worker 粘贴部署，再绑定 Email Routing Catch-all 即可",
+                  })
+                }}
+              >
+                <Copy className="w-3.5 h-3.5" />
+                一键复制转发 Worker 代码
+              </Button>
+            </div>
+          )}
         </div>
 
         <Button
