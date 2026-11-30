@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { useState, useEffect } from "react"
 import { Role, ROLES } from "@/lib/permissions"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import {
   Select,
   SelectContent,
@@ -25,6 +26,7 @@ export function ConfigPanel() {
   const [maxEmails, setMaxEmails] = useState<string>(EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString())
   const [resendApiKey, setResendApiKey] = useState<string>("")
   const [resendConfigured, setResendConfigured] = useState<boolean>(false)
+  const [allowRegister, setAllowRegister] = useState<boolean>(true)
   const [loading, setLoading] = useState(false)
   const { toast } = useToast()
 
@@ -42,6 +44,7 @@ export function ConfigPanel() {
         adminContact: string,
         maxEmails: string,
         resendConfigured?: boolean,
+        allowRegister?: boolean,
       }
       setDefaultRole(data.defaultRole)
       const list =
@@ -55,6 +58,7 @@ export function ConfigPanel() {
       setAdminContact(data.adminContact)
       setMaxEmails(data.maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString())
       setResendConfigured(Boolean(data.resendConfigured))
+      setAllowRegister(data.allowRegister !== false)
     }
   }
 
@@ -121,6 +125,7 @@ export function ConfigPanel() {
           maxEmails: maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString(),
           resendApiKey: clearResendApiKey ? undefined : resendApiKey.trim() || undefined,
           clearResendApiKey,
+          allowRegister,
         }),
       })
 
@@ -162,6 +167,16 @@ export function ConfigPanel() {
       </div>
 
       <div className="space-y-4">
+        <div className="flex items-center justify-between gap-4 pb-3 border-b border-primary/10">
+          <div>
+            <div className="text-sm font-medium">开放新用户注册</div>
+            <p className="text-xs text-muted-foreground">
+              关闭后陌生用户无法看到注册入口，也无法通过注册接口或 GitHub 首次登录创建新账号
+            </p>
+          </div>
+          <Switch checked={allowRegister} onCheckedChange={setAllowRegister} />
+        </div>
+
         <div className="flex items-center gap-4">
           <span className="text-sm shrink-0">新用户默认角色:</span>
           <Select value={defaultRole} onValueChange={setDefaultRole}>

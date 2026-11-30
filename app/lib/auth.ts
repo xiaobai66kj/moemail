@@ -3,7 +3,7 @@ import GitHub from "next-auth/providers/github"
 import { DrizzleAdapter } from "@auth/drizzle-adapter"
 import { createDb, Db } from "./db"
 import { accounts, users, roles, userRoles } from "./schema"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { getRequestContext } from "@cloudflare/next-on-pages"
 import { Permission, hasPermission, ROLES, Role } from "./permissions"
 import CredentialsProvider from "next-auth/providers/credentials"
@@ -156,6 +156,31 @@ export const {
     },
   },
   callbacks: {
+    async signIn({ user, account }) {
+      if (account && account.provider !== "credentials") {
+        const allowRegister = await getRequestContext().env.SITE_CONFIG.get("ALLOW_REGISTER")
+        if (allowRegister === "false") {
+          const db = createDb()
+          const existingAccount = await db.query.accounts.findFirst({
+            where: and(
+              eq(accounts.provider, account.provider),
+              eq(accounts.providerAccountId, account.providerAccountId)
+            ),
+          })
+          if (existingAccount) return true
+
+          if (user.email) {
+            const existingUser = await db.query.users.findFirst({
+              where: eq(users.email, user.email),
+            })
+            if (existingUser) return true
+          }
+
+          return false
+        }
+      }
+      return true
+    },
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id

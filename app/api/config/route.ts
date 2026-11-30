@@ -22,11 +22,12 @@ export async function GET() {
     }
   }
 
-  const [defaultRole, adminContact, maxEmails, resendApiKey, domainInfo] = await Promise.all([
+  const [defaultRole, adminContact, maxEmails, resendApiKey, allowRegister, domainInfo] = await Promise.all([
     env.SITE_CONFIG.get("DEFAULT_ROLE"),
     env.SITE_CONFIG.get("ADMIN_CONTACT"),
     env.SITE_CONFIG.get("MAX_EMAILS"),
     env.SITE_CONFIG.get("RESEND_API_KEY"),
+    env.SITE_CONFIG.get("ALLOW_REGISTER"),
     getUserAllowedDomains(db, env, userId, userRole),
   ])
 
@@ -40,6 +41,7 @@ export async function GET() {
     adminContact: adminContact || "",
     maxEmails: maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString(),
     resendConfigured: Boolean(resendApiKey || process.env.RESEND_API_KEY),
+    allowRegister: allowRegister !== "false",
   })
 }
 
@@ -52,13 +54,14 @@ export async function POST(request: Request) {
     }, { status: 403 })
   }
 
-  const { defaultRole, emailDomains, adminContact, maxEmails, resendApiKey, clearResendApiKey } = await request.json() as {
+  const { defaultRole, emailDomains, adminContact, maxEmails, resendApiKey, clearResendApiKey, allowRegister } = await request.json() as {
     defaultRole: Exclude<Role, typeof ROLES.EMPEROR>,
     emailDomains: string,
     adminContact: string,
     maxEmails: string,
     resendApiKey?: string,
     clearResendApiKey?: boolean,
+    allowRegister?: boolean,
   }
 
   if (![ROLES.DUKE, ROLES.KNIGHT, ROLES.CIVILIAN].includes(defaultRole)) {
@@ -77,6 +80,10 @@ export async function POST(request: Request) {
     env.SITE_CONFIG.put("ADMIN_CONTACT", adminContact),
     env.SITE_CONFIG.put("MAX_EMAILS", maxEmails),
   ]
+
+  if (typeof allowRegister === "boolean") {
+    ops.push(env.SITE_CONFIG.put("ALLOW_REGISTER", allowRegister ? "true" : "false"))
+  }
 
   if (clearResendApiKey) {
     ops.push(env.SITE_CONFIG.delete("RESEND_API_KEY"))

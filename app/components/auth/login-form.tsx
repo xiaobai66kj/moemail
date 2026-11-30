@@ -27,7 +27,12 @@ interface FormErrors {
   confirmPassword?: string
 }
 
-export function LoginForm() {
+interface LoginFormProps {
+  allowRegister?: boolean
+  authError?: string
+}
+
+export function LoginForm({ allowRegister = true, authError }: LoginFormProps) {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
@@ -162,11 +167,20 @@ export function LoginForm() {
         </CardDescription>
       </CardHeader>
       <CardContent className="px-6">
+        {!allowRegister && (
+          <div className="mb-4 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground text-center">
+            {authError === "AccessDenied"
+              ? "当前站点已关闭新用户注册，该账号尚未注册，无法登录"
+              : "当前站点已关闭新用户注册，仅支持已有账号登录"}
+          </div>
+        )}
         <Tabs defaultValue="login" className="w-full" onValueChange={clearForm}>
-          <TabsList className="grid w-full grid-cols-2 mb-6">
-            <TabsTrigger value="login">登录</TabsTrigger>
-            <TabsTrigger value="register">注册</TabsTrigger>
-          </TabsList>
+          {allowRegister && (
+            <TabsList className="grid w-full grid-cols-2 mb-6">
+              <TabsTrigger value="login">登录</TabsTrigger>
+              <TabsTrigger value="register">注册</TabsTrigger>
+            </TabsList>
+          )}
           <div className="min-h-[220px]">
             <TabsContent value="login" className="space-y-4 mt-0">
               <div className="space-y-3">
@@ -250,6 +264,7 @@ export function LoginForm() {
                 </Button>
               </div>
             </TabsContent>
+            {allowRegister && (
             <TabsContent value="register" className="space-y-4 mt-0">
               <div className="space-y-3">
                 <div className="space-y-1.5">
@@ -336,6 +351,7 @@ export function LoginForm() {
                 </Button>
               </div>
             </TabsContent>
+            )}
           </div>
         </Tabs>
       </CardContent>
