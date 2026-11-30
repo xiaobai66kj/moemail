@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -19,7 +19,7 @@ interface CreateDialogProps {
 }
 
 export function CreateDialog({ onEmailCreated }: CreateDialogProps) {
-  const { config } = useConfig()  
+  const { config, fetch: fetchConfig } = useConfig()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [emailName, setEmailName] = useState("")
@@ -28,17 +28,42 @@ export function CreateDialog({ onEmailCreated }: CreateDialogProps) {
   const { toast } = useToast()
   const { copyToClipboard } = useCopy()
 
+  const domains = useMemo(() => config?.emailDomainsArray ?? [], [config?.emailDomainsArray])
+
   const generateRandomName = () => setEmailName(nanoid(8))
 
   const copyEmailAddress = () => {
     copyToClipboard(`${emailName}@${currentDomain}`)
   }
 
+  // 每次打开创建弹窗时刷新一次最新可用域名
+  useEffect(() => {
+    if (open) {
+      fetchConfig()
+    }
+  }, [open, fetchConfig])
+
+  useEffect(() => {
+    if (domains.length > 0 && (!currentDomain || !domains.includes(currentDomain))) {
+      setCurrentDomain(domains[0])
+    }
+  }, [domains, currentDomain])
+
   const createEmail = async () => {
     if (!emailName.trim()) {
       toast({
         title: "错误",
         description: "请输入邮箱名",
+        variant: "destructive"
+      })
+      return
+    }
+
+    const targetDomain = currentDomain || domains[0]
+    if (!targetDomain) {
+      toast({
+        title: "错误",
+        description: "暂无可用邮箱域名，请先在网站设置中配置",
         variant: "destructive"
       })
       return
@@ -51,7 +76,7 @@ export function CreateDialog({ onEmailCreated }: CreateDialogProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: emailName,
-          domain: currentDomain,
+          domain: targetDomain,
           expiryTime: parseInt(expiryTime)
         })
       })
@@ -84,12 +109,6 @@ export function CreateDialog({ onEmailCreated }: CreateDialogProps) {
     }
   }
 
-  useEffect(() => {
-    if ((config?.emailDomainsArray?.length ?? 0) > 0) {
-      setCurrentDomain(config?.emailDomainsArray[0] ?? "")
-    }
-  }, [config])
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -103,33 +122,42 @@ export function CreateDialog({ onEmailCreated }: CreateDialogProps) {
           <DialogTitle>创建新的临时邮箱</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-4">
-          <div className="flex gap-2">
-            <Input
-              value={emailName}
-              onChange={(e) => setEmailName(e.target.value)}
-              placeholder="输入邮箱名"
-              className="flex-1"
-            />
-            {(config?.emailDomainsArray?.length ?? 0) > 1 && (
-              <Select value={currentDomain} onValueChange={setCurrentDomain}>
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue />
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex gap-2 flex-1">
+              <Input
+                value={emailName}
+                onChange={(e) => setEmailName(e.target.value)}
+                placeholder="输入邮箱名"
+                className="flex-1"
+              />
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={generateRandomName}
+                type="button"
+                title="随机生成前缀"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </Button>
+            </div>
+            {domains.length > 0 && (
+              <Select
+                value={currentDomain || domains[0]}
+                onValueChange={setCurrentDomain}
+                disabled={domains.length <= 1}
+              >
+                <SelectTrigger className="w-full sm:w-[200px]">
+                  <SelectValue placeholder="选择域名" />
                 </SelectTrigger>
                 <SelectContent>
-                  {config?.emailDomainsArray?.map(d => (
-                    <SelectItem key={d} value={d}>@{d}</SelectItem>
+                  {domains.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      @{d}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             )}
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={generateRandomName}
-              type="button"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </Button>
           </div>
 
           <div className="flex items-center gap-4">
@@ -154,7 +182,7 @@ export function CreateDialog({ onEmailCreated }: CreateDialogProps) {
             <span className="shrink-0">完整邮箱地址将为:</span>
             {emailName ? (
               <div className="flex items-center gap-2 min-w-0">
-                <span className="truncate">{`${emailName}@${currentDomain}`}</span>
+                <span className="truncate">{`${emailName}@${currentDomain || domains[0] || ""}`}</span>
                 <div
                   className="shrink-0 cursor-pointer hover:text-primary transition-colors"
                   onClick={copyEmailAddress}
@@ -178,4 +206,4 @@ export function CreateDialog({ onEmailCreated }: CreateDialogProps) {
       </DialogContent>
     </Dialog>
   )
-} 
+}

@@ -27,23 +27,27 @@ const useConfigStore = create<ConfigStore>((set) => ({
   fetch: async () => {
     try {
       set({ loading: true, error: null })
-      const res = await fetch("/api/config")
+      const res = await fetch("/api/config", { cache: "no-store" })
       if (!res.ok) throw new Error("获取配置失败")
       const data = await res.json() as Config
+      const emailDomainsArray = (data.emailDomains || "")
+        .split(",")
+        .map((d) => d.trim())
+        .filter(Boolean)
       set({
         config: {
           defaultRole: data.defaultRole || ROLES.CIVILIAN,
-          emailDomains: data.emailDomains,
-          emailDomainsArray: data.emailDomains.split(','),
+          emailDomains: emailDomainsArray.join(","),
+          emailDomainsArray,
           adminContact: data.adminContact || "",
           maxEmails: Number(data.maxEmails) || EMAIL_CONFIG.MAX_ACTIVE_EMAILS
         },
         loading: false
       })
     } catch (error) {
-      set({ 
+      set({
         error: error instanceof Error ? error.message : "获取配置失败",
-        loading: false 
+        loading: false
       })
     }
   }
@@ -56,7 +60,8 @@ export function useConfig() {
     if (!store.config && !store.loading) {
       store.fetch()
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.config, store.loading])
 
   return store
-} 
+}

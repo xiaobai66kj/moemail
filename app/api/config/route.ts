@@ -49,6 +49,10 @@ export async function GET() {
     maxEmails: maxEmails || EMAIL_CONFIG.MAX_ACTIVE_EMAILS.toString(),
     resendConfigured: Boolean(resendApiKey || process.env.RESEND_API_KEY),
     allowRegister: allowRegister !== "false",
+  }, {
+    headers: {
+      "Cache-Control": "no-store",
+    },
   })
 }
 

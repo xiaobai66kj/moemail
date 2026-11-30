@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { EMAIL_CONFIG } from "@/config"
+import { useConfig } from "@/hooks/use-config"
 
 const DOMAIN_REGEX = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
 
@@ -33,6 +34,7 @@ export function ConfigPanel() {
   const [loading, setLoading] = useState(false)
   const { toast } = useToast()
   const { copyToClipboard } = useCopy()
+  const { fetch: refreshGlobalConfig } = useConfig()
 
   useEffect(() => {
     fetchConfig()
@@ -91,6 +93,10 @@ export function ConfigPanel() {
 
     setDomains((prev) => [...prev, cleaned])
     setNewDomain("")
+    toast({
+      title: "已添加到列表",
+      description: `已添加 ${cleaned}，请点击下方「保存」按钮使其生效`,
+    })
   }
 
   const handleSetDefaultDomain = (target: string) => {
@@ -207,6 +213,7 @@ export function ConfigPanel() {
         setResendConfigured(true)
       }
 
+      await refreshGlobalConfig()
       window.dispatchEvent(new Event("moemail-domains-updated"))
 
       toast({
